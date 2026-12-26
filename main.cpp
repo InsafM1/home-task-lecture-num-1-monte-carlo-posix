@@ -1,12 +1,82 @@
+#include <vector>
+#include <cmath>
+#include <random>
 #include <iostream>
 #include <cstring>
+#include <cstdlib>
 #include <pthread.h>
+#include <thread>
 
-double area(double r, size_t threads, size_t tests);
+namespace muhamadiarov {
 
-size_t calc(double r, size_t tests, size_t seed);
+  struct ThreadArguments {
+    double r;
+    std::size_t tests;
+    std::size_t seed;
+    std::size_t result;
+  };
 
-bool isInside(double x, double y, double r);
+  const std::size_t initial_seed = 1000;
+
+  bool isInside(const double x, const double y, const double r) {
+    return x * x + y * y <= r * r;
+  }
+
+  std::size_t calc(const double r, const std::size_t tests, const std::size_t seed) {
+    std::default_random_engine gen(seed);
+    std::uniform_real_distribution<double> dist_x(0.0, r);
+    std::uniform_real_distribution<double> dist_y(0.0, r);
+    std::size_t result = 0;
+    for (std::size_t i = 0; i < tests; ++i) {
+      const double x = dist_x(gen);
+      const double y = dist_y(gen);
+      if (isInside(x, y, r)) {
+        ++result;
+      }
+    }
+    return result;
+  }
+
+  void* callCalc(void* arguments) {
+    ThreadArguments* arg = static_cast<ThreadArguments*>(arguments);
+    arg->result = calc(arg->r, arg->tests, arg->seed);
+    return nullptr;
+  }
+
+  double area(const double r, const std::size_t threads, const std::size_t tests) {
+    std::vector<pthread_t> pthreads(threads);
+    std::vector<ThreadArguments> args(threads);
+
+    const std::size_t count_of_tests_for_threads = tests / threads;
+    const std::size_t remaining = tests % threads;
+    std::size_t seed_for_thread = initial_seed;
+
+    for (std::size_t i = 0; i < threads; ++i) {
+      const std::size_t tests_for_thread = count_of_tests_for_threads + (i == 0 ? remaining : 0);
+      args[i] = ThreadArguments{r, tests_for_thread, seed_for_thread, 0};
+      
+      int pt = pthread_create(&pthreads[i], nullptr, callCalc, &args[i]);
+      if (pt != 0) {
+        std::cerr << "pthread_create failed: " << pt << '\n';
+        std::exit(1);
+      }
+
+      seed_for_thread += 1000;
+    }
+
+    for (std::size_t i = 0; i < threads; ++i) {
+      pthread_join(pthreads[i], nullptr);
+    }
+
+    std::size_t count_of_points = 0;
+    for (const ThreadArguments& a : args) {
+      count_of_points += a.result;
+    }
+
+    return r * r * 4 * count_of_points / tests;
+  }
+
+}
 
 int main(int argc, char* argv[]) {
   if (argc != 3) {
@@ -60,4 +130,4 @@ int main(int argc, char* argv[]) {
   std::cout << result << '\n';
 
   return 0;
-}e
+}
